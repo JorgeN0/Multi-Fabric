@@ -92,7 +92,7 @@ public record Config(String host, int port, String nodeId, String secret) {
         if (port < 1 || port > 65535) problems.add("coordinator-port must be 1-65535");
         if (!Protocol.isValidNodeId(nodeId)) problems.add("node-id must be 1-32 letters, digits, _ or -");
         if (secret.isBlank()) problems.add("secret is missing");
-        if (!Protocol.fitsInField(secret)) problems.add("secret is too long");
+        else if (!Protocol.fitsInField(secret)) problems.add("secret is too long");
         return problems;
     }
 

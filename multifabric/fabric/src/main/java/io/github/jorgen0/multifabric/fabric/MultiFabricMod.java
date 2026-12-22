@@ -62,6 +62,7 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
         send(type, player.getStringUUID(), player.getScoreboardName());
     }
 
+    /** While the link is down the message is dropped, not kept for later. */
     private void send(MessageType type, String... fields) {
         NodeClient current = link; // read once: stopping the server may clear it
         if (current != null) current.send(type, fields);

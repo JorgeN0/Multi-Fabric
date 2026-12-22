@@ -44,6 +44,7 @@ class ProtocolTest {
                 "\0".repeat(32_767) + "a", "€".repeat(21_845))) {
             assertAccepted(Message.of(MessageType.CHAT, "n", full));
             assertTooLarge(Message.of(MessageType.CHAT, "n", full + "a"));
+            // The source has the same limit.
             assertAccepted(Message.of(MessageType.CHAT, full));
             assertTooLarge(Message.of(MessageType.CHAT, full + "a"));
         }

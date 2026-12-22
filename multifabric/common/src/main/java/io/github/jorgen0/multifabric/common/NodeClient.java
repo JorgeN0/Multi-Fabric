@@ -36,7 +36,7 @@ public final class NodeClient implements AutoCloseable {
     private final int heartbeatMs;
 
     private volatile boolean running = true;
-    /** Kept so that close() can interrupt a connect or read that is waiting. */
+    /** Kept so that close() can close it, which ends a connect or read that is waiting. */
     private volatile Socket currentSocket;
     /**
      * Messages waiting to be sent, or null while disconnected. Each connection gets a new
@@ -48,7 +48,7 @@ public final class NodeClient implements AutoCloseable {
         this(host, port, nodeId, secret, listener, Protocol.HEARTBEAT_MS);
     }
 
-    /** Tests use this one, because they cannot wait for the normal heartbeat. */
+    /** Lets tests choose the heartbeat: short to see several, long to keep them out of the way. */
     NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener,
                int heartbeatMs) {
         this.host = host;
@@ -69,7 +69,8 @@ public final class NodeClient implements AutoCloseable {
 
     /**
      * Returns false if the message was dropped: not connected, the queue is full, or it is
-     * too large for the protocol. True means queued, not delivered.
+     * too large for the protocol. True means queued, not delivered: whatever is still queued
+     * when the connection breaks is lost.
      */
     public boolean send(MessageType type, String... fields) {
         BlockingQueue<Message> outbox = currentOutbox; // read once: the link thread may clear it
@@ -149,6 +150,7 @@ public final class NodeClient implements AutoCloseable {
         }
     }
 
+    /** Once the socket is closed, this ends at the next heartbeat at the latest. */
     private void sendLoop(Socket socket, DataOutputStream out, BlockingQueue<Message> outbox) {
         long interval = TimeUnit.MILLISECONDS.toNanos(heartbeatMs);
         long nextHeartbeat = System.nanoTime() + interval;

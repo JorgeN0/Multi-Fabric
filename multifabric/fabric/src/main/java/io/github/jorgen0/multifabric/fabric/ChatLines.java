@@ -19,7 +19,7 @@ final class ChatLines {
             case PLAYER_JOIN -> fields.size() == 2 ? "[" + server + "] " + fields.get(1) + " joined" : null;
             case PLAYER_LEAVE -> fields.size() == 2 ? "[" + server + "] " + fields.get(1) + " left" : null;
             case NODE_JOINED -> fields.isEmpty() ? "Server " + server + " is online" : null;
-            // Also covers its players: leaves queued at shutdown are lost.
+            // Its players left too, but a server that stops or drops sends no "left" for them.
             case NODE_LEFT -> fields.isEmpty() ? "Server " + server + " went offline" : null;
             default -> null;
         };
