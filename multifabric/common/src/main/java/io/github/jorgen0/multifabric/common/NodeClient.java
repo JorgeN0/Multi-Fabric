@@ -34,7 +34,6 @@ public final class NodeClient implements AutoCloseable {
     private final String secret;
     private final Consumer<Message> listener;
     private final int heartbeatMs;
-    private final int timeoutMs;
 
     private volatile boolean running = true;
     /** Kept so that close() can interrupt a connect or read that is waiting. */
@@ -46,18 +45,18 @@ public final class NodeClient implements AutoCloseable {
     private volatile BlockingQueue<Message> currentOutbox;
 
     public NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener) {
-        this(host, port, nodeId, secret, listener, Protocol.HEARTBEAT_MS, Protocol.READ_TIMEOUT_MS);
+        this(host, port, nodeId, secret, listener, Protocol.HEARTBEAT_MS);
     }
 
+    /** Tests use this one, because they cannot wait for the normal heartbeat. */
     NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener,
-               int heartbeatMs, int timeoutMs) {
+               int heartbeatMs) {
         this.host = host;
         this.port = port;
         this.nodeId = nodeId;
         this.secret = secret;
         this.listener = listener;
         this.heartbeatMs = heartbeatMs;
-        this.timeoutMs = timeoutMs;
     }
 
     public void start() {
@@ -94,7 +93,7 @@ public final class NodeClient implements AutoCloseable {
                 if (!running) return; // close() may have run before it could see this socket
                 socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
                 socket.setTcpNoDelay(true);
-                socket.setSoTimeout(timeoutMs);
+                socket.setSoTimeout(Protocol.READ_TIMEOUT_MS);
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
 

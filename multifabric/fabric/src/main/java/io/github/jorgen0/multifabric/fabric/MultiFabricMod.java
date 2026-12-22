@@ -73,7 +73,7 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
             LOGGER.info("Linked to the coordinator. Other servers online: {}", message.fields());
             return;
         }
-        String line = Relay.text(message);
+        String line = ChatLines.format(message);
         if (line == null) return;
         server.execute(() -> {
             // Stopping clears the link; after that nothing may be shown.

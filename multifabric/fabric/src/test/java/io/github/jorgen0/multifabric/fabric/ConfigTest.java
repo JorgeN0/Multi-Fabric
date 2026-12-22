@@ -21,7 +21,8 @@ class ConfigTest {
         return Files.writeString(dir.resolve("multifabric.properties"), text, StandardCharsets.UTF_8);
     }
 
-    private static String problems(Path file) {
+    /** Checks that loading fails with a message naming the file, and returns that message. */
+    private static String loadFailure(Path file) {
         String message = assertThrows(IllegalArgumentException.class, () -> Config.load(file)).getMessage();
         assertTrue(message.contains(file.toString()), message);
         return message;
@@ -50,7 +51,7 @@ class ConfigTest {
     @Test
     void writesATemplateWhenTheFileIsMissing() throws IOException {
         Path file = dir.resolve("config/sub/multifabric.properties");
-        String first = problems(file);
+        String first = loadFailure(file);
         assertTrue(first.contains("restart"), first);
         String template = Files.readString(file);
         for (String key : new String[] {"coordinator-host", "coordinator-port", "node-id", "secret"}) {
@@ -58,7 +59,7 @@ class ConfigTest {
         }
         assertTrue(template.contains("MULTIFABRIC_SECRET"));
 
-        String second = problems(file);
+        String second = loadFailure(file);
         assertTrue(second.contains("node-id"), second);
         assertTrue(second.contains("secret"), second);
         assertFalse(second.contains("coordinator-port"), second);
@@ -81,7 +82,7 @@ class ConfigTest {
     @Test
     void listsEveryProblemAtOnceWithoutTheSecret() throws IOException {
         String secret = "hunter2".repeat(10_000);
-        String message = problems(write("coordinator-port=0\nnode-id=bad id\nsecret=" + secret));
+        String message = loadFailure(write("coordinator-port=0\nnode-id=bad id\nsecret=" + secret));
         assertTrue(message.contains("coordinator-port"), message);
         assertTrue(message.contains("node-id"), message);
         assertTrue(message.contains("secret is too long"), message);
@@ -91,7 +92,7 @@ class ConfigTest {
     @Test
     void checksThePortRange() throws IOException {
         for (String port : new String[] {"0", "65536", "-1", "abc", "99999999999"}) {
-            String message = problems(write("coordinator-port=" + port + "\nnode-id=a\nsecret=s\n"));
+            String message = loadFailure(write("coordinator-port=" + port + "\nnode-id=a\nsecret=s\n"));
             assertTrue(message.contains("coordinator-port"), message);
         }
         for (int port : new int[] {1, 65535}) {
@@ -102,7 +103,7 @@ class ConfigTest {
     @Test
     void checksTheNodeId() throws IOException {
         for (String id : new String[] {"", "a b", "a.b", "\u00e9", "a".repeat(33)}) {
-            String message = problems(write("node-id=" + id + "\nsecret=s\n"));
+            String message = loadFailure(write("node-id=" + id + "\nsecret=s\n"));
             assertTrue(message.contains("node-id"), message);
         }
         assertEquals("a".repeat(32), Config.load(write("node-id=" + "a".repeat(32) + "\nsecret=s\n")).nodeId());
@@ -110,18 +111,18 @@ class ConfigTest {
 
     @Test
     void rejectsABlankSecret() throws IOException {
-        assertTrue(problems(write("node-id=a\nsecret=   \n")).contains("secret"));
+        assertTrue(loadFailure(write("node-id=a\nsecret=   \n")).contains("secret"));
     }
 
     @Test
     void theSecretMustFitInAProtocolField() throws IOException {
         assertEquals(65535, Config.load(write("node-id=a\nsecret=" + "x".repeat(65535))).secret().length());
-        assertTrue(problems(write("node-id=a\nsecret=" + "x".repeat(65536))).contains("secret is too long"));
+        assertTrue(loadFailure(write("node-id=a\nsecret=" + "x".repeat(65536))).contains("secret is too long"));
     }
 
     @Test
     void reportsABadEscapeAgainstTheFile() throws IOException {
-        problems(write("node-id=a\nsecret=\\uZZZZ\n"));
+        loadFailure(write("node-id=a\nsecret=\\uZZZZ\n"));
     }
 
     @Test

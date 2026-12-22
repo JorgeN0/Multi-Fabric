@@ -163,7 +163,7 @@ Tasks that run in parallel touch different files. New tests go in new files.
 |---|---|---|---|
 | 1a Module skeleton. Fixes the shape `Config(host, port, nodeId, secret)` | `settings.gradle`, `gradle.properties`, `fabric/build.gradle`, `fabric.mod.json`, stub entry point | Mod jar contains `common`, `common` still targets Java 17, dev server loads the mod | Judgement |
 | 1b Config file: write a template if missing, reject a blank secret or bad node ID | `Config.java`, its test | `./gradlew :fabric:test` passes | Mechanical |
-| 1c Relay chat, join, leave | entry point, `Relay.java` | Compiles, then 1e passes | Judgement |
+| 1c Relay chat, join, leave | entry point, `ChatLines.java` | Compiles, then 1e passes | Judgement |
 | 1d Docs: Java 25 and mod setup | `README.md` | Steps match the build | Mechanical |
 | 1e Two real servers, dev run and built jar | none | Chat, join, leave and coordinator restart work | Needs a person: accept the Minecraft EULA and join as players |
 

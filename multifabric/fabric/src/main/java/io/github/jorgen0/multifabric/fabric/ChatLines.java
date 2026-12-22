@@ -4,12 +4,12 @@ import io.github.jorgen0.multifabric.common.Message;
 import java.util.List;
 
 /** Turns messages from other servers into the lines players see. No Minecraft types, so it can be tested alone. */
-final class Relay {
-    private Relay() {
+final class ChatLines {
+    private ChatLines() {
     }
 
     /** Returns null for messages that are not shown, including ones with the wrong number of fields. */
-    static String text(Message message) {
+    static String format(Message message) {
         List<String> fields = message.fields();
         String server = message.source();
         return switch (message.type()) {
