@@ -15,18 +15,41 @@ import java.util.List;
 public final class Protocol {
     public static final String VERSION = "1";
     public static final int MAX_FRAME = 1 << 20;
+    private static final int MAX_SHORT = 0xFFFF;
     private static final MessageType[] TYPES = MessageType.values();
 
     private Protocol() {}
 
+    /** True if write() will accept this message. */
+    public static boolean fits(Message m) {
+        if (m.fields().size() > MAX_SHORT || utfLength(m.source()) > MAX_SHORT) return false;
+        long size = 1 + 2 + utfLength(m.source()) + 2;
+        for (String f : m.fields()) {
+            long length = utfLength(f);
+            if (length > MAX_SHORT) return false;
+            size += 2 + length;
+        }
+        return size <= MAX_FRAME;
+    }
+
+    /** Bytes writeUTF uses for the text itself; it stores the length in two bytes. */
+    private static long utfLength(String s) {
+        long length = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            length += c >= 1 && c <= 0x7F ? 1 : c <= 0x7FF ? 2 : 3;
+        }
+        return length;
+    }
+
     public static void write(DataOutputStream out, Message m) throws IOException {
+        if (!fits(m)) throw new IOException("message too large: " + m.type());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream body = new DataOutputStream(bytes);
         body.writeByte(m.type().ordinal());
         body.writeUTF(m.source());
         body.writeShort(m.fields().size());
         for (String f : m.fields()) body.writeUTF(f);
-        if (bytes.size() > MAX_FRAME) throw new IOException("message too large: " + bytes.size());
         out.writeInt(bytes.size());
         bytes.writeTo(out);
         out.flush();
