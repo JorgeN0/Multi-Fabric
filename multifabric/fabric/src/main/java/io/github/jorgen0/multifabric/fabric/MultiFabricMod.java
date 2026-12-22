@@ -33,7 +33,7 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
             LOGGER.error("MultiFabric link is off: {}", e.getMessage());
             return;
         } catch (IOException e) {
-            LOGGER.error("MultiFabric link is off: cannot read {}", file, e);
+            LOGGER.error("MultiFabric link is off: cannot read or create {} (it must be UTF-8 text)", file, e);
             return;
         }
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {

@@ -31,6 +31,8 @@ The mod jar is written to `fabric/build/libs/multifabric-0.1.0-SNAPSHOT.jar`.
 MULTIFABRIC_SECRET=pick-something-long ./gradlew :coordinator:run
 ```
 
+Use plain letters, digits and symbols in the secret. Accented characters can fail on some systems.
+
 It listens on `127.0.0.1:7420`. Change this with `MULTIFABRIC_BIND` and `MULTIFABRIC_PORT`. Traffic, including the secret, is not encrypted, so keep it on localhost or a private network.
 
 ## Set up a server

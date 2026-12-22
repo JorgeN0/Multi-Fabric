@@ -1,6 +1,6 @@
 # MultiFabric plan
 
-Draft, 2026-12-21. Nothing here is built yet. See `DESIGN.md` for the rules this plan follows.
+Draft, 2026-12-21. Chunk 0 is built, but its CI has not run on GitHub yet. Chunk 1 is built except for the live test (1e). The rest is not started. See `DESIGN.md` for the rules this plan follows.
 
 ## Versions
 

@@ -26,10 +26,12 @@ loom {
     runs {
         server {
             runDir 'run/a'
+            vmArg '-Xmx1G'
         }
         serverB {
             server()
             runDir 'run/b'
+            vmArg '-Xmx1G'
         }
     }
 }
