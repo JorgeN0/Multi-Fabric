@@ -21,7 +21,7 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("multifabric");
 
     /** Null unless the server is running. Volatile: disconnects can fire on a network thread. */
-    private volatile NodeClient client;
+    private volatile NodeClient link;
 
     @Override
     public void onInitializeServer() {
@@ -37,14 +37,14 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
             return;
         }
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            client = new NodeClient(config.host(), config.port(), config.nodeId(), config.secret(),
-                    m -> receive(server, m));
-            client.start();
+            link = new NodeClient(config.host(), config.port(), config.nodeId(), config.secret(),
+                    message -> receive(server, message));
+            link.start();
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            NodeClient c = client;
-            client = null;
-            if (c != null) c.close();
+            NodeClient closing = link;
+            link = null;
+            if (closing != null) closing.close();
         });
         ServerMessageEvents.CHAT_MESSAGE.register((message, player, bound) -> {
             // /say and /me fire this too.
@@ -63,21 +63,21 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
     }
 
     private void send(MessageType type, String... fields) {
-        NodeClient c = client;
-        if (c != null) c.send(type, fields);
+        NodeClient current = link; // read once: stopping the server may clear it
+        if (current != null) current.send(type, fields);
     }
 
-    /** Runs on the link's network thread. */
-    private void receive(MinecraftServer server, Message m) {
-        if (m.type() == MessageType.WELCOME) {
-            LOGGER.info("Linked to the coordinator. Other servers online: {}", m.fields());
+    /** Runs on the link's network thread, so showing the line has to wait for the main thread. */
+    private void receive(MinecraftServer server, Message message) {
+        if (message.type() == MessageType.WELCOME) {
+            LOGGER.info("Linked to the coordinator. Other servers online: {}", message.fields());
             return;
         }
-        String text = Relay.text(m);
-        if (text == null) return;
+        String line = Relay.text(message);
+        if (line == null) return;
         server.execute(() -> {
-            // Stopping clears the client; after that nothing may be shown.
-            if (client != null) server.getPlayerList().broadcastSystemMessage(Component.literal(text), false);
+            // Stopping clears the link; after that nothing may be shown.
+            if (link != null) server.getPlayerList().broadcastSystemMessage(Component.literal(line), false);
         });
     }
 }

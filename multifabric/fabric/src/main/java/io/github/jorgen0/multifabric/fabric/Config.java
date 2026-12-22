@@ -1,7 +1,5 @@
 package io.github.jorgen0.multifabric.fabric;
 
-import io.github.jorgen0.multifabric.common.Message;
-import io.github.jorgen0.multifabric.common.MessageType;
 import io.github.jorgen0.multifabric.common.Protocol;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -25,6 +23,7 @@ public record Config(String host, int port, String nodeId, String secret) {
             # Must match MULTIFABRIC_SECRET on the coordinator.
             secret=
             """;
+    private static final char BYTE_ORDER_MARK = 0xFEFF;
 
     /**
      * Reads the file, or writes a template there if there is none.
@@ -33,48 +32,68 @@ public record Config(String host, int port, String nodeId, String secret) {
      */
     public static Config load(Path file) throws IOException {
         if (Files.notExists(file)) {
-            Path parent = file.getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(file, TEMPLATE, StandardOpenOption.CREATE_NEW);
+            writeTemplate(file);
             throw new IllegalArgumentException("Created " + file + ". Fill in node-id and secret, then restart.");
         }
-        Properties p = new Properties();
-        try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            // Some Windows editors add a byte order mark, which would become part of the first key.
-            in.mark(1);
-            if (in.read() != 0xFEFF) in.reset();
-            p.load(in);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Cannot read " + file + ": " + e.getMessage());
-        }
-
-        // Problems never quote a value: a secret pasted on the wrong line would end up in the log.
-        List<String> problems = new ArrayList<>();
-        String host = value(p, "coordinator-host", "127.0.0.1");
-        int port = 0;
-        try {
-            port = Integer.parseInt(value(p, "coordinator-port", "7420"));
-        } catch (NumberFormatException ignored) {
-            // reported by the range check
-        }
-        if (port < 1 || port > 65535) problems.add("coordinator-port must be 1-65535");
-        String nodeId = value(p, "node-id", "");
-        if (!nodeId.matches("[A-Za-z0-9_-]{1,32}")) problems.add("node-id must be 1-32 letters, digits, _ or -");
-        String secret = value(p, "secret", "");
-        if (secret.isBlank()) {
-            problems.add("secret is missing");
-        } else if (!Protocol.fits(Message.of(MessageType.HELLO, "", secret))) {
-            problems.add("secret is too long");
-        }
+        Properties properties = readProperties(file);
+        Config config = new Config(
+                value(properties, "coordinator-host", "127.0.0.1"),
+                parsePort(value(properties, "coordinator-port", "7420")),
+                value(properties, "node-id", ""),
+                value(properties, "secret", ""));
+        List<String> problems = config.findProblems();
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("Fix " + file + ", then restart: " + String.join("; ", problems));
         }
-        return new Config(host, port, nodeId, secret);
+        return config;
     }
 
-    private static String value(Properties p, String key, String fallback) {
-        String value = p.getProperty(key, "").trim();
+    private static void writeTemplate(Path file) throws IOException {
+        Path parent = file.getParent();
+        if (parent != null) Files.createDirectories(parent);
+        Files.writeString(file, TEMPLATE, StandardOpenOption.CREATE_NEW);
+    }
+
+    private static Properties readProperties(Path file) throws IOException {
+        Properties properties = new Properties();
+        try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            skipByteOrderMark(in);
+            properties.load(in);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Cannot read " + file + ": " + e.getMessage());
+        }
+        return properties;
+    }
+
+    /** Some Windows editors start a file with this mark, which would become part of the first key. */
+    private static void skipByteOrderMark(BufferedReader in) throws IOException {
+        in.mark(1);
+        if (in.read() != BYTE_ORDER_MARK) in.reset();
+    }
+
+    /** A missing or blank setting means the fallback. */
+    private static String value(Properties properties, String key, String fallback) {
+        String value = properties.getProperty(key, "").trim();
         return value.isEmpty() ? fallback : value;
+    }
+
+    /** Returns 0, which findProblems() rejects, if the text is not a number. */
+    private static int parsePort(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** Never quotes a value: a secret pasted on the wrong line would end up in the log. */
+    private List<String> findProblems() {
+        List<String> problems = new ArrayList<>();
+        if (port < 1 || port > 65535) problems.add("coordinator-port must be 1-65535");
+        if (!Protocol.isValidNodeId(nodeId)) problems.add("node-id must be 1-32 letters, digits, _ or -");
+        if (secret.isBlank()) problems.add("secret is missing");
+        if (!Protocol.fitsInField(secret)) problems.add("secret is too long");
+        return problems;
     }
 
     @Override

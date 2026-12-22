@@ -2,7 +2,12 @@ package io.github.jorgen0.multifabric.common;
 
 import java.util.List;
 
-/** source is always set by the coordinator when relaying, so a node cannot pose as another. */
+/**
+ * One message between a node and the coordinator. MessageType lists the fields of each type.
+ *
+ * source is the node the message came from, or "coordinator" for WELCOME and REJECT. When
+ * relaying, the coordinator always sets it, so a node cannot pose as another.
+ */
 public record Message(MessageType type, String source, List<String> fields) {
     public Message {
         fields = List.copyOf(fields);

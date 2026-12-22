@@ -18,11 +18,15 @@ import java.util.function.Consumer;
  * send() never blocks, so it is safe on Minecraft's main thread. The listener runs on
  * a network thread: the mod must hop to the main thread (server.execute) before
  * touching the game.
+ *
+ * Threads: one link thread connects, reads and calls the listener for as long as the
+ * client runs. Each connection also gets its own sender thread.
  */
 public final class NodeClient implements AutoCloseable {
-    private static final int HEARTBEAT_MS = 3_000;
-    private static final int TIMEOUT_MS = 10_000;
-    private static final int MAX_BACKOFF_MS = 10_000;
+    private static final int CONNECT_TIMEOUT_MS = 5_000;
+    private static final int FIRST_RETRY_MS = 250;
+    private static final int MAX_RETRY_MS = 10_000;
+    private static final int OUTBOX_SIZE = 1024;
 
     private final String host;
     private final int port;
@@ -31,13 +35,18 @@ public final class NodeClient implements AutoCloseable {
     private final Consumer<Message> listener;
     private final int heartbeatMs;
     private final int timeoutMs;
+
     private volatile boolean running = true;
-    /** The current connection's queue, or null while disconnected. */
-    private volatile BlockingQueue<Message> outbox;
-    private volatile Socket socket;
+    /** Kept so that close() can interrupt a connect or read that is waiting. */
+    private volatile Socket currentSocket;
+    /**
+     * Messages waiting to be sent, or null while disconnected. Each connection gets a new
+     * one, so a sender left over from the last connection cannot take messages from it.
+     */
+    private volatile BlockingQueue<Message> currentOutbox;
 
     public NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener) {
-        this(host, port, nodeId, secret, listener, HEARTBEAT_MS, TIMEOUT_MS);
+        this(host, port, nodeId, secret, listener, Protocol.HEARTBEAT_MS, Protocol.READ_TIMEOUT_MS);
     }
 
     NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener,
@@ -52,11 +61,11 @@ public final class NodeClient implements AutoCloseable {
     }
 
     public void start() {
-        daemon("multifabric-link-" + nodeId, this::connectLoop);
+        startDaemon("multifabric-link-" + nodeId, this::connectLoop);
     }
 
     public boolean isConnected() {
-        return outbox != null;
+        return currentOutbox != null;
     }
 
     /**
@@ -64,97 +73,112 @@ public final class NodeClient implements AutoCloseable {
      * too large for the protocol. True means queued, not delivered.
      */
     public boolean send(MessageType type, String... fields) {
-        BlockingQueue<Message> queue = outbox;
-        if (queue == null) return false;
-        Message m = Message.of(type, nodeId, fields);
-        return Protocol.fits(m) && queue.offer(m);
-    }
-
-    private void connectLoop() {
-        int backoff = 250;
-        while (running) {
-            try (Socket s = new Socket()) {
-                socket = s;
-                if (!running) return;
-                s.connect(new InetSocketAddress(host, port), 5_000);
-                s.setTcpNoDelay(true);
-                s.setSoTimeout(timeoutMs);
-                DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
-                DataOutputStream out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
-                Protocol.write(out, Message.of(MessageType.HELLO, nodeId, Protocol.VERSION, secret));
-                Message reply = Protocol.read(in);
-                if (reply.type() != MessageType.WELCOME) {
-                    throw new IOException("coordinator refused: " + reply.fields());
-                }
-                BlockingQueue<Message> queue = new ArrayBlockingQueue<>(1024);
-                outbox = queue;
-                backoff = 250;
-                daemon("multifabric-send-" + nodeId, () -> sendLoop(s, out, queue));
-                deliver(reply);
-                while (running) {
-                    Message m = Protocol.read(in);
-                    if (m.type() != MessageType.HEARTBEAT) deliver(m);
-                }
-            } catch (IOException e) {
-                if (running) System.err.println("[multifabric] " + nodeId + " link down: " + e);
-            } finally {
-                outbox = null;
-            }
-            if (!running) return;
-            try {
-                Thread.sleep(backoff);
-            } catch (InterruptedException e) {
-                return;
-            }
-            backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
-        }
-    }
-
-    private void sendLoop(Socket s, DataOutputStream out, BlockingQueue<Message> queue) {
-        long interval = TimeUnit.MILLISECONDS.toNanos(heartbeatMs);
-        long nextHeartbeat = System.nanoTime() + interval;
-        try {
-            while (!s.isClosed()) {
-                Message m = queue.poll(nextHeartbeat - System.nanoTime(), TimeUnit.NANOSECONDS);
-                if (m != null) Protocol.write(out, m);
-                // On a timer, not only when idle: the coordinator's replies keep our read alive.
-                if (System.nanoTime() - nextHeartbeat >= 0) {
-                    Protocol.write(out, Message.of(MessageType.HEARTBEAT, nodeId));
-                    nextHeartbeat = System.nanoTime() + interval;
-                }
-            }
-        } catch (IOException | InterruptedException e) {
-            closeQuietly(s);
-        }
-    }
-
-    private void deliver(Message m) {
-        try {
-            listener.accept(m);
-        } catch (RuntimeException | Error e) {
-            // An Error too: one that escaped would end the reconnect thread for good.
-            System.err.println("[multifabric] listener failed on " + m.type() + ": " + e);
-        }
+        BlockingQueue<Message> outbox = currentOutbox; // read once: the link thread may clear it
+        if (outbox == null) return false;
+        Message message = Message.of(type, nodeId, fields);
+        return Protocol.fits(message) && outbox.offer(message);
     }
 
     @Override
     public void close() {
         running = false;
-        Socket s = socket;
-        if (s != null) closeQuietly(s);
+        Socket socket = currentSocket;
+        if (socket != null) closeQuietly(socket);
     }
 
-    private static void closeQuietly(Socket s) {
+    private void connectLoop() {
+        int retryDelayMs = FIRST_RETRY_MS;
+        while (running) {
+            try (Socket socket = new Socket()) {
+                currentSocket = socket;
+                if (!running) return; // close() may have run before it could see this socket
+                socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+                socket.setTcpNoDelay(true);
+                socket.setSoTimeout(timeoutMs);
+                DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+                DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+
+                Message welcome = logIn(in, out);
+                retryDelayMs = FIRST_RETRY_MS;
+                startSender(socket, out);
+                deliver(welcome);
+                receiveLoop(in);
+            } catch (IOException e) {
+                if (running) System.err.println("[multifabric] " + nodeId + " link down: " + e);
+            } finally {
+                currentOutbox = null;
+            }
+            if (!running) return;
+            try {
+                Thread.sleep(retryDelayMs);
+            } catch (InterruptedException e) {
+                return;
+            }
+            retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_MS);
+        }
+    }
+
+    private Message logIn(DataInputStream in, DataOutputStream out) throws IOException {
+        Protocol.write(out, Message.of(MessageType.HELLO, nodeId, Protocol.VERSION, secret));
+        Message reply = Protocol.read(in);
+        if (reply.type() != MessageType.WELCOME) {
+            throw new IOException("coordinator refused: " + reply.fields());
+        }
+        return reply;
+    }
+
+    private void startSender(Socket socket, DataOutputStream out) {
+        BlockingQueue<Message> outbox = new ArrayBlockingQueue<>(OUTBOX_SIZE);
+        currentOutbox = outbox;
+        startDaemon("multifabric-send-" + nodeId, () -> sendLoop(socket, out, outbox));
+    }
+
+    private void receiveLoop(DataInputStream in) throws IOException {
+        while (running) {
+            Message message = Protocol.read(in);
+            // An echoed heartbeat has done its job by arriving: it kept the read from timing out.
+            if (message.type() != MessageType.HEARTBEAT) deliver(message);
+        }
+    }
+
+    private void deliver(Message message) {
         try {
-            s.close();
+            listener.accept(message);
+        } catch (RuntimeException | Error e) {
+            // An Error too: one that escaped would end the link thread for good.
+            System.err.println("[multifabric] listener failed on " + message.type() + ": " + e);
+        }
+    }
+
+    private void sendLoop(Socket socket, DataOutputStream out, BlockingQueue<Message> outbox) {
+        long interval = TimeUnit.MILLISECONDS.toNanos(heartbeatMs);
+        long nextHeartbeat = System.nanoTime() + interval;
+        try {
+            while (!socket.isClosed()) {
+                Message message = outbox.poll(nextHeartbeat - System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (message != null) Protocol.write(out, message);
+                // Even when busy: the echo may be the only thing we receive before the read times out.
+                if (nextHeartbeat - System.nanoTime() <= 0) {
+                    Protocol.write(out, Message.of(MessageType.HEARTBEAT, nodeId));
+                    nextHeartbeat = System.nanoTime() + interval;
+                }
+            }
+        } catch (IOException | InterruptedException e) {
+            closeQuietly(socket); // makes the link thread's read fail, so it reconnects
+        }
+    }
+
+    private static void closeQuietly(Socket socket) {
+        try {
+            socket.close();
         } catch (IOException ignored) {
             // already closing
         }
     }
 
-    private static void daemon(String name, Runnable r) {
-        Thread t = new Thread(r, name);
-        t.setDaemon(true);
-        t.start();
+    private static void startDaemon(String name, Runnable task) {
+        Thread thread = new Thread(task, name);
+        thread.setDaemon(true);
+        thread.start();
     }
 }

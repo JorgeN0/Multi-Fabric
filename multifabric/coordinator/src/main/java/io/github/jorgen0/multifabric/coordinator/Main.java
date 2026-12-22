@@ -13,6 +13,7 @@ public final class Main {
         Coordinator coordinator = new Coordinator(bind, port, secret.trim());
         coordinator.start();
         System.out.println("MultiFabric coordinator on " + bind + ":" + coordinator.port());
+        // Every other thread is a daemon, so this one waits forever to keep the program running.
         Thread.currentThread().join();
     }
 }
