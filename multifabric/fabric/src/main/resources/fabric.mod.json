@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "multifabric",
+  "version": "${version}",
+  "name": "MultiFabric",
+  "description": "Links Fabric servers through a MultiFabric coordinator.",
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "io.github.jorgen0.multifabric.fabric.MultiFabricMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
