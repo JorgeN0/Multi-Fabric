@@ -54,6 +54,11 @@ public final class Coordinator implements AutoCloseable {
     }
 
     private synchronized void join(Connection c) {
+        // It was still saying hello when close() ran, so close() did not see it.
+        if (server.isClosed()) {
+            c.close();
+            return;
+        }
         // The newest connection wins: after a network drop, the old one may look alive for a while.
         Connection old = nodes.remove(c.nodeId);
         if (old != null) {

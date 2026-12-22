@@ -103,6 +103,20 @@ class CoordinatorMisbehaviorTest {
         onlyOffenderIsDropped(bad -> bad.send(Message.of(MessageType.WELCOME, "coordinator")));
     }
 
+    @Test void closedCoordinatorTakesNoLateNode() throws IOException {
+        Coordinator c = coordinator();
+        try (Socket late = new Socket("127.0.0.1", c.port()); Raw a = new Raw(c.port(), "a", SECRET)) {
+            a.expect(MessageType.WELCOME, "coordinator"); // accepted in order, so "late" is in too
+            c.close();
+            late.setSoTimeout(8000);
+            assertThrows(IOException.class, () -> {
+                Protocol.write(new DataOutputStream(late.getOutputStream()),
+                        Message.of(MessageType.HELLO, "late", Protocol.VERSION, SECRET));
+                Protocol.read(new DataInputStream(late.getInputStream()));
+            });
+        }
+    }
+
     @Test void wrongSecretGetsReject() throws IOException {
         try (Coordinator c = coordinator(); Raw bad = new Raw(c.port(), "bad", "nope")) {
             Message m = bad.read();
