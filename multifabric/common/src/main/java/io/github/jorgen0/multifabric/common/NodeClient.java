@@ -131,7 +131,8 @@ public final class NodeClient implements AutoCloseable {
     private void deliver(Message m) {
         try {
             listener.accept(m);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            // An Error too: one that escaped would end the reconnect thread for good.
             System.err.println("[multifabric] listener failed on " + m.type() + ": " + e);
         }
     }

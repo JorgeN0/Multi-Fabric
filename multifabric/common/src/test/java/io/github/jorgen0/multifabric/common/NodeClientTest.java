@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(30)
 class NodeClientTest {
     private final BlockingQueue<Message> welcomes = new LinkedBlockingQueue<>();
+    private final BlockingQueue<Message> chats = new LinkedBlockingQueue<>();
     private ServerSocket server;
     private NodeClient client;
 
@@ -31,6 +32,10 @@ class NodeClientTest {
         server.setSoTimeout(5_000);
         client = new NodeClient("localhost", server.getLocalPort(), "n", "secret", m -> {
             if (m.type() == MessageType.WELCOME) welcomes.add(m);
+            if (m.type() == MessageType.CHAT) {
+                chats.add(m);
+                throw new AssertionError("listener bug");
+            }
         }, heartbeatMs, 10_000);
         client.start();
     }
@@ -80,6 +85,16 @@ class NodeClientTest {
             for (int i = 0; i < 500; i++) {
                 assertEquals("" + i, Protocol.read(link.in).fields().get(0), "round " + round);
             }
+        }
+    }
+
+    @Test
+    void listenerErrorKeepsLink() throws Exception {
+        start(5_000);
+        DataOutputStream out = new DataOutputStream(accept().socket.getOutputStream());
+        for (int i = 0; i < 2; i++) {
+            Protocol.write(out, Message.of(MessageType.CHAT, "c", "" + i));
+            assertNotNull(chats.poll(5, TimeUnit.SECONDS), "message " + i);
         }
     }
 
