@@ -29,17 +29,26 @@ public final class NodeClient implements AutoCloseable {
     private final String nodeId;
     private final String secret;
     private final Consumer<Message> listener;
-    private final BlockingQueue<Message> outbox = new ArrayBlockingQueue<>(1024);
+    private final int heartbeatMs;
+    private final int timeoutMs;
     private volatile boolean running = true;
-    private volatile boolean connected;
+    /** The current connection's queue, or null while disconnected. */
+    private volatile BlockingQueue<Message> outbox;
     private volatile Socket socket;
 
     public NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener) {
+        this(host, port, nodeId, secret, listener, HEARTBEAT_MS, TIMEOUT_MS);
+    }
+
+    NodeClient(String host, int port, String nodeId, String secret, Consumer<Message> listener,
+               int heartbeatMs, int timeoutMs) {
         this.host = host;
         this.port = port;
         this.nodeId = nodeId;
         this.secret = secret;
         this.listener = listener;
+        this.heartbeatMs = heartbeatMs;
+        this.timeoutMs = timeoutMs;
     }
 
     public void start() {
@@ -47,12 +56,18 @@ public final class NodeClient implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        return connected;
+        return outbox != null;
     }
 
-    /** Returns false if the message was dropped. True means queued, not delivered. */
+    /**
+     * Returns false if the message was dropped: not connected, the queue is full, or it is
+     * too large for the protocol. True means queued, not delivered.
+     */
     public boolean send(MessageType type, String... fields) {
-        return connected && outbox.offer(Message.of(type, nodeId, fields));
+        BlockingQueue<Message> queue = outbox;
+        if (queue == null) return false;
+        Message m = Message.of(type, nodeId, fields);
+        return Protocol.fits(m) && queue.offer(m);
     }
 
     private void connectLoop() {
@@ -63,7 +78,7 @@ public final class NodeClient implements AutoCloseable {
                 if (!running) return;
                 s.connect(new InetSocketAddress(host, port), 5_000);
                 s.setTcpNoDelay(true);
-                s.setSoTimeout(TIMEOUT_MS);
+                s.setSoTimeout(timeoutMs);
                 DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
                 Protocol.write(out, Message.of(MessageType.HELLO, nodeId, Protocol.VERSION, secret));
@@ -71,10 +86,10 @@ public final class NodeClient implements AutoCloseable {
                 if (reply.type() != MessageType.WELCOME) {
                     throw new IOException("coordinator refused: " + reply.fields());
                 }
-                outbox.clear();
-                connected = true;
+                BlockingQueue<Message> queue = new ArrayBlockingQueue<>(1024);
+                outbox = queue;
                 backoff = 250;
-                daemon("multifabric-send-" + nodeId, () -> sendLoop(s, out));
+                daemon("multifabric-send-" + nodeId, () -> sendLoop(s, out, queue));
                 deliver(reply);
                 while (running) {
                     Message m = Protocol.read(in);
@@ -83,7 +98,7 @@ public final class NodeClient implements AutoCloseable {
             } catch (IOException e) {
                 if (running) System.err.println("[multifabric] " + nodeId + " link down: " + e);
             } finally {
-                connected = false;
+                outbox = null;
             }
             if (!running) return;
             try {
@@ -95,16 +110,18 @@ public final class NodeClient implements AutoCloseable {
         }
     }
 
-    private void sendLoop(Socket s, DataOutputStream out) {
+    private void sendLoop(Socket s, DataOutputStream out, BlockingQueue<Message> queue) {
+        long interval = TimeUnit.MILLISECONDS.toNanos(heartbeatMs);
+        long nextHeartbeat = System.nanoTime() + interval;
         try {
             while (!s.isClosed()) {
-                Message m = outbox.poll(HEARTBEAT_MS, TimeUnit.MILLISECONDS);
-                // An old connection's sender must not write a message meant for the new one.
-                if (s.isClosed()) {
-                    if (m != null) outbox.offer(m);
-                    return;
+                Message m = queue.poll(nextHeartbeat - System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (m != null) Protocol.write(out, m);
+                // On a timer, not only when idle: the coordinator's replies keep our read alive.
+                if (System.nanoTime() - nextHeartbeat >= 0) {
+                    Protocol.write(out, Message.of(MessageType.HEARTBEAT, nodeId));
+                    nextHeartbeat = System.nanoTime() + interval;
                 }
-                Protocol.write(out, m != null ? m : Message.of(MessageType.HEARTBEAT, nodeId));
             }
         } catch (IOException | InterruptedException e) {
             closeQuietly(s);
