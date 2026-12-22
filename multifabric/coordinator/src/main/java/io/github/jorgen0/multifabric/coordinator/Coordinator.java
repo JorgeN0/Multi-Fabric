@@ -74,9 +74,12 @@ public final class Coordinator implements AutoCloseable {
         }
     }
 
-    private synchronized void relay(Connection from, Message m) {
+    private synchronized void relay(Connection from, Message m) throws IOException {
+        Message relayed = m.withSource(from.nodeId);
+        // The node id can push a large message over the limit, which would break every receiver's writer.
+        if (!Protocol.fits(relayed)) throw new IOException("message too large to relay: " + m.type());
         if (nodes.get(from.nodeId) != from) return;
-        for (Connection c : nodes.values()) if (c != from) c.send(m.withSource(from.nodeId));
+        for (Connection c : nodes.values()) if (c != from) c.send(relayed);
     }
 
     private void broadcast(Message m) {
