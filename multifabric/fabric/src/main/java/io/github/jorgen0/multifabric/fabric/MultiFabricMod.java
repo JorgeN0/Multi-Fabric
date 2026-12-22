@@ -4,6 +4,7 @@ import io.github.jorgen0.multifabric.common.Message;
 import io.github.jorgen0.multifabric.common.MessageType;
 import io.github.jorgen0.multifabric.common.NodeClient;
 import java.io.IOException;
+import java.nio.file.Path;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
@@ -24,11 +25,15 @@ public class MultiFabricMod implements DedicatedServerModInitializer {
 
     @Override
     public void onInitializeServer() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("multifabric.properties");
         Config config;
         try {
-            config = Config.load(FabricLoader.getInstance().getConfigDir().resolve("multifabric.properties"));
-        } catch (IOException | IllegalArgumentException e) {
+            config = Config.load(file);
+        } catch (IllegalArgumentException e) {
             LOGGER.error("MultiFabric link is off: {}", e.getMessage());
+            return;
+        } catch (IOException e) {
+            LOGGER.error("MultiFabric link is off: cannot read {}", file, e);
             return;
         }
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
