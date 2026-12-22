@@ -35,6 +35,12 @@ class ConfigTest {
     }
 
     @Test
+    void ignoresAByteOrderMark() throws IOException {
+        Path file = write("\uFEFFcoordinator-port=1234\r\nnode-id=a\r\nsecret=s\r\n");
+        assertEquals(new Config("127.0.0.1", 1234, "a", "s"), Config.load(file));
+    }
+
+    @Test
     void missingOrBlankHostAndPortMeanTheDefault() throws IOException {
         Config expected = new Config("127.0.0.1", 7420, "a", "s");
         assertEquals(expected, Config.load(write("node-id=a\nsecret=s\n")));

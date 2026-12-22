@@ -3,8 +3,8 @@ package io.github.jorgen0.multifabric.fabric;
 import io.github.jorgen0.multifabric.common.Message;
 import io.github.jorgen0.multifabric.common.MessageType;
 import io.github.jorgen0.multifabric.common.Protocol;
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,7 +39,10 @@ public record Config(String host, int port, String nodeId, String secret) {
             throw new IllegalArgumentException("Created " + file + ". Fill in node-id and secret, then restart.");
         }
         Properties p = new Properties();
-        try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            // Some Windows editors add a byte order mark, which would become part of the first key.
+            in.mark(1);
+            if (in.read() != 0xFEFF) in.reset();
             p.load(in);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Cannot read " + file + ": " + e.getMessage());
