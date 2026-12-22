@@ -9,7 +9,8 @@ public final class Main {
             System.err.println("Set MULTIFABRIC_SECRET first.");
             System.exit(1);
         }
-        Coordinator coordinator = new Coordinator(bind, port, secret);
+        // The mod trims its copy, so trim ours too or a stray space reads as a wrong secret.
+        Coordinator coordinator = new Coordinator(bind, port, secret.trim());
         coordinator.start();
         System.out.println("MultiFabric coordinator on " + bind + ":" + coordinator.port());
         Thread.currentThread().join();
