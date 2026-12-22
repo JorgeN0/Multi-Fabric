@@ -181,7 +181,8 @@ Unconnected clients have no limit on threads or memory and no login deadline. On
 | How much progress may a crash undo? | Up to 30 seconds, but never a duplicated item. |
 | How to test with two players? | A second account. Otherwise offline mode on localhost only. |
 
-## Not yet checked
+## Checked while building
 
-- Whether Loom can bundle a plain project such as `common` into the mod jar. If not, copy its classes into the jar.
-- Fabric event and method names, and how relayed chat behaves. 1a and 1c must confirm them.
+- Loom bundles `common` into the mod jar, so no classes need copying.
+- Relaying with `broadcastSystemMessage` does not fire the chat event again, so there is no loop.
+- `/say` and `/me` from a player also fire the chat event. Only normal chat is relayed.

@@ -14,6 +14,8 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+base { archivesName = 'multifabric' }
+
 // The root build targets 17; Minecraft needs 25.
 tasks.withType(JavaCompile).configureEach {
     options.release = 25
