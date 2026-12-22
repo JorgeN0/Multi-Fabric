@@ -12,6 +12,7 @@
 
 # Package Files #
 *.jar
+!multifabric/gradle/wrapper/gradle-wrapper.jar
 *.war
 *.nar
 *.ear
